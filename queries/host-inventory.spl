@@ -1,0 +1,28 @@
+# Host inventory and system queries (run on the Controller, Search & Reporting app)
+
+# 1. Every index
+index=*
+
+# 2. Every host that sent data to the main index
+index=main host=*
+
+# 3. Unique hosts
+index="main" host=* | table host | dedup host
+
+# 4. Number of hosts
+index="main" host=* | table host | dedup host | stats count
+
+# 5. Same count with a readable column name
+index="main" host=* | table host | dedup host | stats count | rename count as "Count of Servers"
+
+# 6. User accounts (Splunk Add-on for Unix and Linux), duplicates removed
+index=main source="unix:useraccounts" sourcetype="unix:useraccounts" | table host,user,user_id,user_group,home* | dedup user
+
+# 7. User list for the last 24 hours
+index=main source="unix:useraccounts" sourcetype="unix:useraccounts" | dedup user | table user
+
+# 8. Latest CPU load per host
+index=main sourcetype=top host=* | table host,cpu_load_percent, -time | dedup host
+
+# 9. Failed logins, after a wrong-password ssh attempt to an agent
+index=main source="auditd" ("failed") user | table user,host,-time
