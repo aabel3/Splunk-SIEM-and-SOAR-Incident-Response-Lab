@@ -22,7 +22,58 @@ index=main source="unix:useraccounts" sourcetype="unix:useraccounts" | table hos
 index=main source="unix:useraccounts" sourcetype="unix:useraccounts" | dedup user | table user
 
 # 8. Latest CPU load per host
-index=main sourcetype=top host=* | table host,cpu_load_percent, -time | dedup host
+index=main sourcetype=top host=* | table host,cpu_load_percent, _time | dedup host
 
 # 9. Failed logins, after a wrong-password ssh attempt to an agent
-index=main source="auditd" ("failed") user | table user,host,-time
+index=main source="auditd" ("failed") user | table user,host,_time
+
+# ---------------------------------------------------------------
+# Additional searches (written from lab notes; not run in the lab screenshots)
+# ---------------------------------------------------------------
+
+# 10. Number of hosts, counted from the events
+index=main | stats count by host | stats count
+
+# 11. Which sourcetypes exist in main
+| metadata type=sourcetypes index=main
+
+# 12. Number of user accounts
+index=main source="unix:useraccounts" sourcetype="unix:useraccounts" | dedup user | stats count
+
+# 13. Who is logged in to Splunk Web (excluding the internal system user)
+| rest /services/authentication/current-context | search NOT username="splunk-system-user" | table username roles updated
+
+# 14. CPU load, alternative using multikv to split the top output
+index=main sourcetype=top host=*
+| multikv fields cpu_load_percent
+| table host,cpu_load_percent
+| dedup host
+
+# 15. Server uptime
+index=main sourcetype=Unix:Uptime | eval uptime=tostring(SystemUpTime, "duration") | stats last(uptime) by host
+
+# 16. Memory use per host (pctMEM), latest value
+index=main source=top host=*
+| multikv fields pctMEM
+| table host,pctMEM
+| dedup host
+
+# 17. Memory use over time, one-hour buckets
+index=main source=top host=* | timechart span=1h max(pctMEM) by host
+
+# 18. File systems more than 30 percent full
+index=main host=* sourcetype=df
+| multikv fields Filesystem Type Size Used Avail UsePct MountedOn
+| convert auto(UsePct)
+| where UsePct>30
+| table host,MountedOn,UsePct
+| dedup host,MountedOn
+
+# 19. Processes using the most CPU (top 5 overall)
+index=main sourcetype=top host=* | stats max(pctCPU) as maxCPU by host, COMMAND | sort - maxCPU | head 5
+
+# 20. CPU load classified with eval/case
+index=main host=* sourcetype=top
+| eval severity=case(cpu_load_percent>=80,"Critical", cpu_load_percent>=40,"Warning", true(),"Normal")
+| stats avg(cpu_load_percent) as cpu_load_percent by host severity
+| rename cpu_load_percent as "%CPU Utilized"
